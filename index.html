@@ -1288,10 +1288,14 @@
             }
         }
         /* iOS 26 home screen app: the system draws a blur band over the top of
-           the page unless an opaque fixed element spans the top edge and is the
-           topmost element there. This thin strip in the page color gives iOS
-           that element. It sits above the confetti layer because that layer
-           also covers the top edge. Only active in the installed iOS app. */
+           the page unless an opaque fixed element spans the top edge. WebKit
+           hit tests the top center about 4px down (this ignores pointer events
+           none), walks up to a fixed box at least 90% of the viewport wide and,
+           when that box is taller than 10px, takes its background color as the
+           top edge color, which hides the blur. So this strip must be more than
+           10px tall and in the page color. It sits above the confetti layer
+           because that layer also covers the top edge. Only active in the
+           installed iOS app, where the page starts below the status bar. */
         #iosTopEdge {
             display: none;
         }
@@ -1304,10 +1308,16 @@
                     top: 0;
                     left: 0;
                     right: 0;
-                    height: 2px;
-                    background: #FFEDD6;
+                    height: 11px;
+                    background-color: #FFEDD6;
                     pointer-events: none;
                     z-index: 10000;
+                }
+
+                /* Nudge content down so the strip never covers the n back buttons
+                   (they start 8px into their row, so 4px + 8px clears 11px) */
+                body {
+                    padding-top: max(4px, env(safe-area-inset-top));
                 }
             }
         }
