@@ -13,12 +13,10 @@ Brain Zag is a "Color [N-back](https://en.wikipedia.org/wiki/N-back)" brain trai
 ### How to play - [BrainZag.com](https://www.brainzag.com/)
 - Basic gameplay: You are shown a sequence of colors one at a time. Your goal is to identify **if the current COLOR (not position) matches the one from N steps earlier** in the sequence. For example in a 2-back game, if the sequence is: *red, blue, red (current)* - you would recognize the *current red* as a match to the *red two steps before (2-back)* -> click Match.
 
-- In your mind try to update the information "***going forward + looking backwards***", given an example sequence: *yellow, blue, red* - update your mind with: [*yellow*], [*blue -> yellow*] and [*red -> blue -> yellow*].
-
 - While playing, **avoid trying to actively repeat** the tiles very quickly in order to refresh them. Rather put them into different mind buckets, and let your brain manage them. It will automatically refresh/repeat them, but not you actively + consciously doing it. If you catch yourself speedy repeating them - stop it.
 Rather it should feel like your brain is pinging the buckets on its own, and you merely observe it happening. Overall, it should feel like that your bucket's information is quickly fading away - this "*not fading*" is what we train.
 
-- Avoid any strategies and chunking.
+- Avoid any strategies or chunking the information.
 
 ### Features
 - **Adaptive difficulty**: Brain Zag continuously models your ability using **d' (d-prime)** from Signal Detection Theory, separating true recall from lucky guessing. A feedback controller then adjusts four difficulty knobs in real time, so you always train right at the edge of your current capacity:
