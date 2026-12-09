@@ -118,6 +118,8 @@ let missedShakeActive = false; // true while headshake animation is playing
 let falsePositiveLocked = false; // true if current round was locked by a false positive
 let coloredCellVisible = false; // track if colored cell is currently visible
 let hideTimeout = null; // track timeout for hiding colored cell
+let ringTransitionTimerId = null; // pending start of the ring transition between stimuli
+let ringTransitionAnims = []; // running ring transition animations, so they can be cancelled
 let speedMultiplier = 1; // 1 = normal speed, 2 = double speed
 let deactivatedCells = []; // indices of cells that are hidden for this game (0-8)
 
@@ -2038,11 +2040,19 @@ function nextStimulus() {
         randomCell.classList.remove("cell-colored");
         coloredCellVisible = false;
 
+        const interval = IS_LOCAL_HOST ? getAdaptiveInterval() / speedMultiplier : getAdaptiveInterval();
+        const remainingUntilNext = interval - displayTime;
+
+        // Empty grid transition: outer tiles slide one slot clockwise, center turns.
+        // Timed as a share of the gap so it scales with speed: starts at 8% of the
+        // gap and runs for 72% of it, leaving the last 20% calm before the next stimulus.
+        // The bg cell of the tile just shown stays put, so all click feedback on it
+        // (squish, headshake, missed match shake) behaves exactly as without this.
+        scheduleRingTransition(currentCellIndex, remainingUntilNext * 0.1, remainingUntilNext * 0.72);
+
         // If user missed a match, schedule headshake on bg cell to finish before next stimulus
         if (actualIsMatch && index > n && !roundLocked) {
             const savedBgCell = currentBgCell;
-            const interval = IS_LOCAL_HOST ? getAdaptiveInterval() / speedMultiplier : getAdaptiveInterval();
-            const remainingUntilNext = interval - displayTime;
             const shakeDelay = Math.max(0, remainingUntilNext - 500);
             missedShakeTimerId = setTimeout(() => {
                 missedShakeTimerId = null;
@@ -2131,6 +2141,228 @@ function clearGrid() {
         clearTimeout(hideTimeout);
         hideTimeout = null;
     }
+
+    cancelRingTransition();
+}
+
+// Ring Transition
+// Between stimuli the empty grid does one step of a loop: the outer bg cells
+// slide one slot along the ring while the center bg cell turns 90deg. The
+// direction (clockwise or counterclockwise) holds for a short run of steps,
+// then is picked at random again, and all cells of a step follow it.
+// The bg cell of the tile that was just shown never moves, every other cell does.
+// Hidden (deactivated) cells never leave their slot either, they only turn
+// 90deg in place, so nothing ever fades in or out.
+// The static cell and hidden cells block the ring. A ring cell whose next slot
+// in the travel direction is blocked (it would have to pass the blocker) turns
+// in place instead, like the center. When nothing blocks the ring (static cell
+// is the center and no ring cell is hidden), the full ring rotates as a loop.
+// Otherwise the ring splits into runs: every cell of a run slides one slot,
+// the last one slides underneath the turning cell ahead of it, and an identical
+// copy under the first slot of the run keeps that slot filled. That copy turns
+// in place too, so the slot never reads as a cell standing still.
+// All bg cells look alike, so when the step ends the animations are simply
+// dropped and every cell is back in its own slot without a visible jump.
+// Each moving cell blends its corner radius from its own slot to the slot it
+// lands on, so the rounded grid corners stay where they are.
+
+// Ring slots in clockwise order, as cell indices (row * 3 + col)
+const RING_ORDER = [0, 1, 2, 5, 8, 7, 6, 3];
+const RING_MID_SCALE = 0.88; // tiles shrink a little while travelling
+const RING_TURN_SCALE = 0.8; // turning tiles shrink a bit more so corners clear neighbours
+const RING_BOW = 0.12; // outward bulge of the path at its midpoint, in cell pitches
+// When the static cell is the center, the ring travels around a cell that does
+// not shrink or turn, so the same motion with a little less bulge and shrink
+// keeps the ring from drifting too far away from it.
+const RING_CENTER_STATIC_BOW = 0.06;
+const RING_CENTER_STATIC_MID_SCALE = 0.92;
+
+let ringTransitionGhosts = []; // temporary static copies keeping vacated slots filled
+
+// Direction runs: keep one direction for a few steps in a row, then pick again
+const RING_DIRECTION_RUN_MIN = 4;
+const RING_DIRECTION_RUN_MAX = 6;
+let ringClockwise = true;
+let ringDirectionStepsLeft = 0; // 0 means a new run starts on the next step
+
+function nextRingDirection() {
+    if (ringDirectionStepsLeft <= 0) {
+        // New run: random direction (may repeat the last one) and random length
+        ringClockwise = Math.random() < 0.5;
+        ringDirectionStepsLeft = RING_DIRECTION_RUN_MIN +
+            Math.floor(Math.random() * (RING_DIRECTION_RUN_MAX - RING_DIRECTION_RUN_MIN + 1));
+    }
+    ringDirectionStepsLeft--;
+    return ringClockwise;
+}
+
+function scheduleRingTransition(staticIdx, delayMs, durationMs) {
+    cancelRingTransition();
+    if (durationMs < 150) return;
+
+    ringTransitionTimerId = setTimeout(() => {
+        ringTransitionTimerId = null;
+        if (!isRunning || coloredCellVisible) return;
+        playRingTransition(staticIdx, durationMs);
+    }, delayMs);
+}
+
+function cancelRingTransition() {
+    if (ringTransitionTimerId) {
+        clearTimeout(ringTransitionTimerId);
+        ringTransitionTimerId = null;
+    }
+    ringTransitionAnims.forEach(anim => anim.cancel());
+    ringTransitionAnims = [];
+    ringTransitionGhosts.forEach(ghost => ghost.remove());
+    ringTransitionGhosts = [];
+    document.querySelectorAll(".bg-cell").forEach(cell => { cell.style.zIndex = ""; });
+}
+
+function playRingTransition(staticIdx, durationMs) {
+    const bgCells = Array.from(document.querySelectorAll(".bg-cell"));
+    if (bgCells.length !== 9 || typeof bgCells[0].animate !== "function") return;
+
+    // One cell pitch is the cell size plus the grid gap. Translate percentages
+    // refer to the cell itself, so offsets work at any grid size or zoom level.
+    const gap = parseFloat(getComputedStyle(grid).columnGap) || 0;
+    const pitch = (cols, rows) =>
+        `calc(${cols * 100}% + ${cols * gap}px) calc(${rows * 100}% + ${rows * gap}px)`;
+
+    // Resting look of every slot, read before anything moves
+    const slotLook = bgCells.map(cell => {
+        const cs = getComputedStyle(cell);
+        return {
+            radius: cs.borderRadius,
+            corners: [cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomRightRadius, cs.borderBottomLeftRadius],
+            opacity: cs.opacity,
+            background: cs.backgroundColor
+        };
+    });
+
+    // An earlier match click can leave its squish pivot on a cell. Scale and
+    // rotate use that origin too, so moving cells get their center back.
+    // The static cell is left alone.
+    bgCells.forEach((cell, idx) => {
+        if (idx !== staticIdx) cell.style.transformOrigin = "";
+    });
+
+    // Direction for this step, held for a run of steps. The ring is walked in travel order.
+    const clockwise = nextRingDirection();
+    const order = clockwise ? RING_ORDER : RING_ORDER.slice().reverse();
+
+    // Work out who slides, who turns and which slot needs a static copy
+    const ringLen = order.length;
+    const ringNext = pos => order[(pos + 1) % ringLen];
+    const isHidden = idx => bgCells[idx].classList.contains("deactivated");
+    const isBlocker = idx => idx === staticIdx || isHidden(idx);
+
+    // Center turns unless it is the static cell (a hidden center turns too).
+    // Hidden ring cells turn in place, and so does every ring cell that would
+    // have to slide into a blocker.
+    const turners = [];
+    if (staticIdx !== 4) turners.push(4);
+    order.forEach((idx, pos) => {
+        if (idx === staticIdx) return;
+        if (isHidden(idx) || isBlocker(ringNext(pos))) turners.push(idx);
+    });
+
+    const isFixed = idx => idx === staticIdx || turners.includes(idx);
+    const slides = []; // list of [from, to] slot pairs
+    const ghostSlots = [];
+
+    order.forEach((idx, pos) => {
+        if (isFixed(idx)) return;
+        slides.push([idx, ringNext(pos)]);
+        // First cell of a run: its slot gets a static copy underneath
+        const prev = order[(pos + ringLen - 1) % ringLen];
+        if (isFixed(prev)) ghostSlots.push(idx);
+    });
+
+    // Layering: static on top, then turning cells, then sliding cells,
+    // then the turning copy
+    const zOf = idx => idx === staticIdx ? "3" : turners.includes(idx) ? "2" : "1";
+    bgCells.forEach((cell, idx) => { cell.style.zIndex = zOf(idx); });
+
+    const timing = { duration: durationMs, easing: "ease-in-out" };
+    const anims = [];
+
+    const centerStatic = staticIdx === 4;
+    const bow = centerStatic ? RING_CENTER_STATIC_BOW : RING_BOW;
+    const midScale = centerStatic ? RING_CENTER_STATIC_MID_SCALE : RING_MID_SCALE;
+
+    slides.forEach(([from, to]) => {
+        const dc = (to % 3) - (from % 3);
+        const dr = Math.floor(to / 3) - Math.floor(from / 3);
+
+        // Midpoint of the move, relative to the grid center, pushed outward a bit
+        // so tiles follow a soft arc around the center like in the reference loop
+        const midC = (from % 3 + to % 3) / 2 - 1;
+        const midR = (Math.floor(from / 3) + Math.floor(to / 3)) / 2 - 1;
+        const len = Math.hypot(midC, midR) || 1;
+        const bowC = dc / 2 + (midC / len) * bow;
+        const bowR = dr / 2 + (midR / len) * bow;
+
+        anims.push(bgCells[from].animate([
+            { translate: pitch(0, 0), scale: "1", borderRadius: slotLook[from].radius, opacity: slotLook[from].opacity },
+            { translate: pitch(bowC, bowR), scale: String(midScale), borderRadius: "8px", offset: 0.5 },
+            { translate: pitch(dc, dr), scale: "1", borderRadius: slotLook[to].radius, opacity: slotLook[to].opacity }
+        ], timing));
+    });
+
+    // Turning cells rotate a quarter in place, in the travel direction. Their
+    // corners rotate with them, so the end radius is the slot radius shifted
+    // back by one corner, which lands each rounded corner where the slot has it.
+    // Corner order is top left, top right, bottom right, bottom left.
+    const turn = clockwise ? 90 : -90;
+    const turnInPlace = (el, slot) => {
+        const c = slotLook[slot].corners;
+        const endRadius = clockwise
+            ? `${c[1]} ${c[2]} ${c[3]} ${c[0]}`
+            : `${c[3]} ${c[0]} ${c[1]} ${c[2]}`;
+        return el.animate([
+            { rotate: "0deg", scale: "1", borderRadius: slotLook[slot].radius },
+            { rotate: `${turn / 2}deg`, scale: String(RING_TURN_SCALE), borderRadius: "8px", offset: 0.5 },
+            { rotate: `${turn}deg`, scale: "1", borderRadius: endRadius }
+        ], timing);
+    };
+    turners.forEach(idx => anims.push(turnInPlace(bgCells[idx], idx)));
+
+    // Copies of the slots a run would leave empty. Each sits underneath at full
+    // size from the start, so the cell sliding away uncovers an identical cell
+    // and the slot never looks empty. The copy turns in place like the other
+    // turning cells, so the slot does not read as a cell standing still. Placed on that grid area so
+    // it matches the slot exactly, and kept under the moving cells. The explicit
+    // span matters: for an absolutely positioned grid child an omitted end line
+    // means the grid edge, which would stretch the copy across several slots.
+    ghostSlots.forEach(slot => {
+        const look = slotLook[slot];
+        const ghost = document.createElement("div");
+        ghost.style.cssText =
+            `position:absolute;inset:0;pointer-events:none;` +
+            `grid-row:${Math.floor(slot / 3) + 1} / span 1;grid-column:${(slot % 3) + 1} / span 1;` +
+            `background:${look.background};border-radius:${look.radius};opacity:${look.opacity};`;
+        grid.appendChild(ghost);
+        ringTransitionGhosts.push(ghost);
+        anims.push(turnInPlace(ghost, slot));
+    });
+
+    if (anims.length === 0) {
+        cancelRingTransition();
+        return;
+    }
+
+    ringTransitionAnims = anims;
+    Promise.all(anims.map(anim => anim.finished))
+        .then(() => {
+            if (ringTransitionAnims === anims) {
+                ringTransitionAnims = [];
+                ringTransitionGhosts.forEach(ghost => ghost.remove());
+                ringTransitionGhosts = [];
+                bgCells.forEach(cell => { cell.style.zIndex = ""; });
+            }
+        })
+        .catch(() => { /* cancelled, cleanup already done */ });
 }
 
 // Thorough reset of all cells to fix mobile rendering glitches
