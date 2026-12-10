@@ -1314,10 +1314,11 @@
                     z-index: 10000;
                 }
 
-                /* Nudge content down so the strip never covers the n back buttons
-                   (they start 8px into their row, so 4px + 8px clears 11px) */
+                /* Push content below the strip so it never covers the n back
+                   buttons. The selected button is full row height (40px), so it
+                   starts right at the padding edge: 14px clears the 11px strip. */
                 body {
-                    padding-top: max(4px, env(safe-area-inset-top));
+                    padding-top: max(14px, env(safe-area-inset-top));
                 }
             }
         }
