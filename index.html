@@ -588,7 +588,7 @@
         .bg-cell {
             background: #b5afaf;
             border-radius: 0px;
-            transition: transform 0.12s ease-out, opacity 0.3s ease-out, background 0.3s ease-out, outline-color 0.25s ease-out;
+            transition: transform 0.12s ease-out, opacity 0.3s ease-out, background 0.3s ease-out, outline-color 0.18s ease-out;
             transform-origin: center;
             outline: 2px solid transparent;
             outline-offset: -2px;
@@ -597,6 +597,19 @@
         .bg-cell.feedback-outline {
             outline-color: rgba(0, 0, 0, 0.55);
             transition: transform 0.12s ease-out, opacity 0.3s ease-out, background 0.3s ease-out, outline-color 0s;
+        }
+
+        /* Missed match: a dotted line in the page background color instead of
+           the dark line. The dotted style stays on through the fade out so the
+           line never turns solid while it fades. */
+        .bg-cell.outline-dotted {
+            outline-style: dotted;
+            outline-width: 3px;
+            /* outline-offset: 1px; */
+        }
+
+        .bg-cell.feedback-outline.outline-dotted {
+            outline-color: #FFEDD6;
         }
 
         .bg-cell.deactivated {

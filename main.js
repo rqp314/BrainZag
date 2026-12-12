@@ -2073,7 +2073,7 @@ function nextStimulus() {
                 if (savedBgCell && isRunning) {
                     missedShakeActive = true;
                     savedBgCell.classList.add("head-shake");
-                    showFeedbackOutline(savedBgCell, 500);
+                    showFeedbackOutline(savedBgCell, true);
                     savedBgCell.addEventListener("animationend", function handler() {
                         missedShakeActive = false;
                         savedBgCell.classList.remove("head-shake");
@@ -2219,15 +2219,30 @@ function cancelTileDisappear(cell) {
     }
 }
 
-// Thin dark outline on a bg cell while its feedback animation plays, then it
-// fades out (see the feedback outline class in index.html). Clicking again restarts it.
-function showFeedbackOutline(cell, durationMs) {
+// Thin outline on a bg cell when its feedback starts: fully visible for
+// OUTLINE_VISIBLE_MS, then it fades out over OUTLINE_FADE_MS (see the feedback
+// outline classes in index.html). The same short time for every kind of
+// feedback, independent of how long the squish or shake runs. Clicks get a dark
+// solid line; a missed match (dotted true) gets a dotted line in the page
+// background color. Clicking again restarts it.
+const OUTLINE_VISIBLE_MS = 150;
+const OUTLINE_FADE_MS = 180; // must match the outline color transition in index.html
+
+function showFeedbackOutline(cell, dotted = false) {
     if (!cell) return;
     clearTimeout(cell._outlineTimer);
+    clearTimeout(cell._outlineStyleTimer);
+    cell.classList.toggle("outline-dotted", dotted);
     cell.classList.add("feedback-outline");
     cell._outlineTimer = setTimeout(() => {
         cell.classList.remove("feedback-outline");
-    }, durationMs);
+        // Keep the dotted style until the fade out is over
+        if (dotted) {
+            cell._outlineStyleTimer = setTimeout(() => {
+                cell.classList.remove("outline-dotted");
+            }, OUTLINE_FADE_MS);
+        }
+    }, OUTLINE_VISIBLE_MS);
 }
 
 function clearGrid() {
@@ -2242,7 +2257,8 @@ function clearGrid() {
     // Clear background cell animations
     document.querySelectorAll(".bg-cell").forEach(cell => {
         clearTimeout(cell._outlineTimer);
-        cell.classList.remove("squish-right", "squish-left", "head-shake", "feedback-outline");
+        clearTimeout(cell._outlineStyleTimer);
+        cell.classList.remove("squish-right", "squish-left", "head-shake", "feedback-outline", "outline-dotted");
     });
 
     currentActiveCell = null;
@@ -2483,7 +2499,7 @@ function handleMatch() {
         currentBgCell.style.transformOrigin = pivot;
         void currentBgCell.offsetWidth;
         currentBgCell.classList.add(animClass);
-        showFeedbackOutline(currentBgCell, isFalsePositive ? 500 : 300);
+        showFeedbackOutline(currentBgCell);
 
         setTimeout(() => {
             if (currentBgCell) {
