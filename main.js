@@ -38,6 +38,7 @@ const TOTAL_ROUNDS = 40;
 
 const DISPLAY_TIME = 500;   // 0.5s stimulus showing
 const INTERVAL_TIME = 2500; // 2.5s between items
+const MISSED_SHAKE_GAP_MS = 200; // missed match shake ends this long before the next tile
 
 // Get the speed multiplier from the DifficultyController
 // Only applies after round 6 and when memory load is orange or red (loadPercent > 0.33)
@@ -2067,7 +2068,9 @@ function nextStimulus() {
         // If user missed a match, schedule headshake on bg cell to finish before next stimulus
         if (actualIsMatch && index > n && !roundLocked) {
             const savedBgCell = currentBgCell;
-            const shakeDelay = Math.max(0, remainingUntilNext - 500);
+            // The shake lasts 500ms and ends MISSED_SHAKE_GAP_MS before the next
+            // tile, so there is a short calm moment before the new tile appears
+            const shakeDelay = Math.max(0, remainingUntilNext - 500 - MISSED_SHAKE_GAP_MS);
             missedShakeTimerId = setTimeout(() => {
                 missedShakeTimerId = null;
                 if (savedBgCell && isRunning) {
@@ -2144,10 +2147,11 @@ function nextStimulus() {
 // Land (every tile): arrives slightly squashed, wide and flat, and springs
 // into its shape like a block landing. tilt is the tile's own slight rotation.
 const TILE_APPEAR_LAND = {
-    ms: 140,
+    ms: 180,
     frames: tilt => [
-        { transform: `rotate(${tilt}) scale(1.08, 0.88)` },
-        { transform: `rotate(${tilt}) scale(0.98, 1.03)`, offset: 0.55 },
+        { transform: `rotate(${tilt}) scale(1.16, 0.78)` },
+        { transform: `rotate(${tilt}) scale(0.95, 1.07)`, offset: 0.5 },
+        { transform: `rotate(${tilt}) scale(1.02, 0.98)`, offset: 0.78 },
         { transform: `rotate(${tilt}) scale(1, 1)` }
     ],
     easing: "ease-out"
@@ -2157,7 +2161,7 @@ const TILE_APPEAR_LAND = {
 // in, as if set down onto the cell. The drop is applied before the tilt so it
 // always falls straight down.
 const TILE_APPEAR_DROP = {
-    ms: 140,
+    ms: 180,
     frames: tilt => [
         { transform: `translateY(-14px) rotate(${tilt}) scale(0.92)` },
         { transform: `translateY(0px) rotate(${tilt}) scale(1)` }
@@ -2222,9 +2226,9 @@ function cancelTileDisappear(cell) {
 // Thin outline on a bg cell when its feedback starts: fully visible for
 // OUTLINE_VISIBLE_MS, then it fades out over OUTLINE_FADE_MS (see the feedback
 // outline classes in index.html). The same short time for every kind of
-// feedback, independent of how long the squish or shake runs. Clicks get a dark
-// solid line; a missed match (dotted true) gets a dotted line in the page
-// background color. Clicking again restarts it.
+// feedback, independent of how long the squish or shake runs. A correct click
+// gets a dark solid line; a wrong click or a missed match (dotted true) gets a
+// dotted line in the page background color. Clicking again restarts it.
 const OUTLINE_VISIBLE_MS = 150;
 const OUTLINE_FADE_MS = 180; // must match the outline color transition in index.html
 
@@ -2499,7 +2503,8 @@ function handleMatch() {
         currentBgCell.style.transformOrigin = pivot;
         void currentBgCell.offsetWidth;
         currentBgCell.classList.add(animClass);
-        showFeedbackOutline(currentBgCell);
+        // Wrong click gets the dotted outline like a missed match, correct gets the dark line
+        showFeedbackOutline(currentBgCell, isFalsePositive);
 
         setTimeout(() => {
             if (currentBgCell) {
