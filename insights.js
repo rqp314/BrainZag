@@ -259,18 +259,18 @@ function generatePositiveInsight(accuracy, roundsPlayed, easyMemoryLoad) {
         });
     }
 
-    // 8. Zero or near zero false alarms (discipline)
-    if (incorrectMatches === 0 && roundsPlayed >= 10) {
-        insights.push({
-            text: `Zero false alarms. Laser focus`,
-            priority: 7
-        });
-    } else if (incorrectMatches <= 2 && roundsPlayed >= 15) {
-        insights.push({
-            text: `Almost no false alarms`,
-            priority: 4
-        });
-    }
+    // // 8. Zero or near zero false alarms (discipline)
+    // if (incorrectMatches === 0 && roundsPlayed >= 10) {
+    //     insights.push({
+    //         text: `Zero false alarms. Laser focus`,
+    //         priority: 7
+    //     });
+    // } else if (incorrectMatches <= 2 && roundsPlayed >= 15) {
+    //     insights.push({
+    //         text: `Almost no false alarms`,
+    //         priority: 4
+    //     });
+    // }
 
     // 9. Fast average reaction time
     if (reactionTimer.currentAvg < 350 && correctMatches >= 3) {
@@ -377,52 +377,52 @@ function generatePositiveInsight(accuracy, roundsPlayed, easyMemoryLoad) {
         }
     }
 
-    // 12. Good correct rejection rate (knew when NOT to click)
-    const nonMatches = roundsPlayed - totalTargets;
-    const correctRejections = nonMatches - incorrectMatches;
-    if (nonMatches >= 5 && correctRejections / nonMatches >= 0.95) {
-        insights.push({
-            text: `Great restraint: knew when to hold back`,
-            priority: 5
-        });
-    }
+    // // 12. Good correct rejection rate (knew when NOT to click)
+    // const nonMatches = roundsPlayed - totalTargets;
+    // const correctRejections = nonMatches - incorrectMatches;
+    // if (nonMatches >= 5 && correctRejections / nonMatches >= 0.95) {
+    //     insights.push({
+    //         text: `Great restraint: knew when to hold back`,
+    //         priority: 5
+    //     });
+    // }
 
-    // 13. Handled near max memory load
-    const roundTrials = getCurrentRoundTrials();
-    if (roundTrials.length >= 5) {
-        const peakLoad = Math.max(...roundTrials.map(t => t.currentLoad));
-        const maxPossible = n + 1;
-        if (peakLoad >= maxPossible * 0.8) {
-            insights.push({
-                text: `Handled near-max memory load`,
-                priority: 6
-            });
-        }
-    }
+    // // 13. Handled near max memory load
+    // const roundTrials = getCurrentRoundTrials();
+    // if (roundTrials.length >= 5) {
+    //     const peakLoad = Math.max(...roundTrials.map(t => t.currentLoad));
+    //     const maxPossible = n + 1;
+    //     if (peakLoad >= maxPossible * 0.8) {
+    //         insights.push({
+    //             text: `Handled near-max memory load`,
+    //             priority: 6
+    //         });
+    //     }
+    // }
 
-    // 14. Cumulative daily milestones from pendingPerformance
-    if (pendingPerformance) {
-        const totalDecisions = pendingPerformance.hits + pendingPerformance.misses
-            + pendingPerformance.falseAlarms + pendingPerformance.correctRejections;
-        if (totalDecisions >= 200) {
-            insights.push({
-                text: `Over 200 decisions made today`,
-                priority: 5
-            });
-        } else if (totalDecisions >= 100) {
-            insights.push({
-                text: `Over 100 decisions made today`,
-                priority: 3
-            });
-        }
+    // // 14. Cumulative daily milestones from pendingPerformance
+    // if (pendingPerformance) {
+    //     const totalDecisions = pendingPerformance.hits + pendingPerformance.misses
+    //         + pendingPerformance.falseAlarms + pendingPerformance.correctRejections;
+    //     if (totalDecisions >= 200) {
+    //         insights.push({
+    //             text: `Over 200 decisions made today`,
+    //             priority: 5
+    //         });
+    //     } else if (totalDecisions >= 100) {
+    //         insights.push({
+    //             text: `Over 100 decisions made today`,
+    //             priority: 3
+    //         });
+    //     }
 
-        if (pendingPerformance.hits >= 30) {
-            insights.push({
-                text: `Over 30 matches caught today`,
-                priority: 4
-            });
-        }
-    }
+    //     if (pendingPerformance.hits >= 30) {
+    //         insights.push({
+    //             text: `Over 30 matches caught today`,
+    //             priority: 4
+    //         });
+    //     }
+    // }
 
     // 15. Unlocked a higher level than currently playing
     if (highestUnlockedLevel > n) {
