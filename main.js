@@ -118,8 +118,7 @@ let missedShakeActive = false; // true while headshake animation is playing
 let falsePositiveLocked = false; // true if current round was locked by a false positive
 let coloredCellVisible = false; // track if colored cell is currently visible
 let hideTimeout = null; // track timeout for hiding colored cell
-let ringTransitionTimerId = null; // pending start of the ring transition between stimuli
-let ringTransitionAnims = []; // running ring transition animations, so they can be cancelled
+let waveTimerId = null; // pending start of the wave between stimuli
 let speedMultiplier = 1; // 1 = normal speed, 2 = double speed
 let deactivatedCells = []; // indices of cells that are hidden for this game (0-8)
 
@@ -2011,6 +2010,12 @@ function nextStimulus() {
     randomCell.style.transition = "";
 
     currentActiveCell = randomCell;
+
+    // Appear animation. The tile has its full color from the first frame.
+    // The last few tiles the player sees use a different appear to hint that
+    // the round is ending. rounds has not been counted up yet, so this tile is
+    // number rounds + 1.
+    const appearMs = tileAppear(randomCell, rounds + 1);
     coloredCellVisible = true;
 
     index++;
@@ -2028,27 +2033,36 @@ function nextStimulus() {
 
     const displayTime = IS_LOCAL_HOST ? getAdaptiveDisplayTime() / speedMultiplier : getAdaptiveDisplayTime();
 
+    // The tile first plays its appear animation, then stays at full size for
+    // the whole display time, then fades out. So it is hidden appearMs after
+    // the display time would end, and the onset of the next tile is unchanged.
+    const hideAfter = displayTime + appearMs;
+
     hideTimeout = setTimeout(() => {
         // Double check game is still running before hiding
         if (!isRunning) {
             return;
         }
-        randomCell.style.background = "transparent";
-        randomCell.style.outline = "none";
-        randomCell.style.transform = "";
-        randomCell.style.removeProperty("--tilt");
-        randomCell.classList.remove("cell-colored");
+        const clearTile = () => {
+            randomCell.style.background = "transparent";
+            randomCell.style.outline = "none";
+            randomCell.style.transform = "";
+            randomCell.style.removeProperty("--tilt");
+            randomCell.classList.remove("cell-colored");
+        };
         coloredCellVisible = false;
 
-        const interval = IS_LOCAL_HOST ? getAdaptiveInterval() / speedMultiplier : getAdaptiveInterval();
-        const remainingUntilNext = interval - displayTime;
+        tileDisappear(randomCell, clearTile);
 
-        // Empty grid transition: outer tiles slide one slot clockwise, center turns.
-        // Timed as a share of the gap so it scales with speed: starts at 8% of the
-        // gap and runs for 72% of it, leaving the last 20% calm before the next stimulus.
-        // The bg cell of the tile just shown stays put, so all click feedback on it
-        // (squish, headshake, missed match shake) behaves exactly as without this.
-        scheduleRingTransition(currentCellIndex, remainingUntilNext * 0.1, remainingUntilNext * 0.72);
+        const interval = IS_LOCAL_HOST ? getAdaptiveInterval() / speedMultiplier : getAdaptiveInterval();
+        const remainingUntilNext = interval - hideAfter;
+
+        // Empty grid transition: a wave spreads out from the tile just shown and
+        // passes over all other cells. Timed as a share of the gap so it scales
+        // with speed. The bg cell of the tile just shown is the wave source and
+        // stays put, so all click feedback on it (squish, headshake, missed match
+        // shake) behaves exactly as without this.
+        scheduleWave(currentCellIndex, remainingUntilNext);
 
         // If user missed a match, schedule headshake on bg cell to finish before next stimulus
         if (actualIsMatch && index > n && !roundLocked) {
@@ -2059,6 +2073,7 @@ function nextStimulus() {
                 if (savedBgCell && isRunning) {
                     missedShakeActive = true;
                     savedBgCell.classList.add("head-shake");
+                    showFeedbackOutline(savedBgCell, 500);
                     savedBgCell.addEventListener("animationend", function handler() {
                         missedShakeActive = false;
                         savedBgCell.classList.remove("head-shake");
@@ -2067,7 +2082,7 @@ function nextStimulus() {
                 }
             }, shakeDelay);
         }
-    }, displayTime);
+    }, hideAfter);
 
     updateRoundDisplay();
     updateStatsDisplay();
@@ -2114,9 +2129,100 @@ function nextStimulus() {
     }
 }
 
+// Appear and disappear of the colored tile. Both use individual transform
+// properties (scale, translate) through the Web Animations API, so they add on
+// top of the tile's tilt and any squish or headshake (which use transform)
+// instead of replacing them. The tile starts at the usual onset, plays its
+// appear animation, then stays at full size without animation for the whole
+// display time, and fades out after that. Onsets (and so the rhythm of tiles)
+// are unchanged; only the tile is visible a little longer in total.
+
+// Land (every tile): arrives slightly squashed, wide and flat, and springs
+// into its shape like a block landing
+const TILE_APPEAR_LAND = {
+    ms: 140,
+    frames: [
+        { scale: "1.08 0.88" },
+        { scale: "0.98 1.03", offset: 0.55 },
+        { scale: "1 1" }
+    ],
+    easing: "ease-out"
+};
+
+// Drop in (last tiles of the round): lands from slightly above while growing
+// in, as if set down onto the cell
+const TILE_APPEAR_DROP = {
+    ms: 140,
+    frames: [
+        { scale: "0.92", translate: "0 -14px" },
+        { scale: "1", translate: "0 0" }
+    ],
+    easing: "cubic-bezier(0.2, 0.7, 0.3, 1)"
+};
+
+// How many of the last tiles the player sees use the drop in. Placing tile
+// number TOTAL_ROUNDS ends the game right away, so the last tile actually
+// shown is number TOTAL_ROUNDS minus 1.
+const TILE_DROP_LAST_COUNT = 5;
+
+const TILE_DISAPPEAR_MS = 60; // quick shrink and fade once its time is up
+const TILE_DISAPPEAR_TO = 0.85;
+
+// Plays the appear for tile number tileNumber (1 based) and returns its length
+// in ms, so the caller can keep the full display time at full size
+function tileAppear(cell, tileNumber) {
+    const lastShown = TOTAL_ROUNDS - 1;
+    const isLastTiles = tileNumber > lastShown - TILE_DROP_LAST_COUNT && tileNumber <= lastShown;
+    const style = isLastTiles ? TILE_APPEAR_DROP : TILE_APPEAR_LAND;
+    if (!cell || typeof cell.animate !== "function") return 0;
+    cell.animate(style.frames, { duration: style.ms, easing: style.easing });
+    return style.ms;
+}
+
+function tileDisappear(cell, done) {
+    if (!cell || typeof cell.animate !== "function") {
+        done();
+        return;
+    }
+    const anim = cell.animate([
+        { scale: "1", opacity: 1 },
+        { scale: String(TILE_DISAPPEAR_TO), opacity: 0 }
+    ], { duration: TILE_DISAPPEAR_MS, easing: "ease-in", fill: "forwards" });
+    cell._hideAnim = anim;
+    anim.onfinish = () => {
+        // Only clear if this is still the running disappear (the grid may have
+        // been reset for the next stimulus in the meantime)
+        if (cell._hideAnim !== anim) return;
+        cell._hideAnim = null;
+        done();
+        anim.cancel(); // drop the faded state, the cell is now empty anyway
+    };
+}
+
+// Stop a running disappear without clearing (used when the grid resets)
+function cancelTileDisappear(cell) {
+    if (cell && cell._hideAnim) {
+        const anim = cell._hideAnim;
+        cell._hideAnim = null;
+        anim.cancel();
+    }
+}
+
+// Thin dark outline on a bg cell while its feedback animation plays, then it
+// fades out (see the feedback outline class in index.html). Clicking again restarts it.
+function showFeedbackOutline(cell, durationMs) {
+    if (!cell) return;
+    clearTimeout(cell._outlineTimer);
+    cell.classList.add("feedback-outline");
+    cell._outlineTimer = setTimeout(() => {
+        cell.classList.remove("feedback-outline");
+    }, durationMs);
+}
+
 function clearGrid() {
     const overlayGrid = document.getElementById("overlay-grid");
     overlayGrid.querySelectorAll(".cell").forEach(cell => {
+        cancelTileDisappear(cell);
         cell.style.background = "transparent";
         cell.style.outline = "none";
         cell.classList.remove("squish-right", "squish-left", "head-shake", "cell-colored");
@@ -2124,7 +2230,8 @@ function clearGrid() {
 
     // Clear background cell animations
     document.querySelectorAll(".bg-cell").forEach(cell => {
-        cell.classList.remove("squish-right", "squish-left", "head-shake");
+        clearTimeout(cell._outlineTimer);
+        cell.classList.remove("squish-right", "squish-left", "head-shake", "feedback-outline");
     });
 
     currentActiveCell = null;
@@ -2142,227 +2249,124 @@ function clearGrid() {
         hideTimeout = null;
     }
 
-    cancelRingTransition();
+    cancelWave();
 }
 
-// Ring Transition
-// Between stimuli the empty grid does one step of a loop: the outer bg cells
-// slide one slot along the ring while the center bg cell turns 90deg. The
-// direction (clockwise or counterclockwise) holds for a short run of steps,
-// then is picked at random again, and all cells of a step follow it.
-// The bg cell of the tile that was just shown never moves, every other cell does.
-// Hidden (deactivated) cells never leave their slot either, they only turn
-// 90deg in place, so nothing ever fades in or out.
-// The static cell and hidden cells block the ring. A ring cell whose next slot
-// in the travel direction is blocked (it would have to pass the blocker) turns
-// in place instead, like the center. When nothing blocks the ring (static cell
-// is the center and no ring cell is hidden), the full ring rotates as a loop.
-// Otherwise the ring splits into runs: every cell of a run slides one slot,
-// the last one slides underneath the turning cell ahead of it, and an identical
-// copy under the first slot of the run keeps that slot filled. That copy turns
-// in place too, so the slot never reads as a cell standing still.
-// All bg cells look alike, so when the step ends the animations are simply
-// dropped and every cell is back in its own slot without a visible jump.
-// Each moving cell blends its corner radius from its own slot to the slot it
-// lands on, so the rounded grid corners stay where they are.
+// Wave Transition
+// Between stimuli a wave runs out from the cell of the tile just shown: each
+// other bg cell rocks in 3D (the waveTilt keyframes in index.html), starting
+// later the farther it is from the source. JS only sets per cell CSS variables
+// (delay, tilt axis, angles, push back) and adds the wave class; the motion
+// itself is CSS.
+// Each cell gets a little randomness (tilt, start and speed), so no two waves
+// look exactly alike.
+// The source cell stays still, so all click feedback on it (squish, headshake,
+// press pop, missed match shake) behaves as before.
 
-// Ring slots in clockwise order, as cell indices (row * 3 + col)
-const RING_ORDER = [0, 1, 2, 5, 8, 7, 6, 3];
-const RING_MID_SCALE = 0.88; // tiles shrink a little while travelling
-const RING_TURN_SCALE = 0.8; // turning tiles shrink a bit more so corners clear neighbours
-const RING_BOW = 0.12; // outward bulge of the path at its midpoint, in cell pitches
-// When the static cell is the center, the ring travels around a cell that does
-// not shrink or turn, so the same motion with a little less bulge and shrink
-// keeps the ring from drifting too far away from it.
-const RING_CENTER_STATIC_BOW = 0.06;
-const RING_CENTER_STATIC_MID_SCALE = 0.92;
+const WAVE_START = 0.075; // share of the gap to wait after the colored tile is gone
+const WAVE_PERSPECTIVE = 7.5; // viewing distance in cell sizes (larger is flatter)
+const WAVE_EDGE_INSET = 0.6; // px each animated cell stays inside its slot, keeps the gaps open
 
-let ringTransitionGhosts = []; // temporary static copies keeping vacated slots filled
+const WAVE_TILT = -20; // main tilt in degrees (negative tips the outer edge up first)
+const WAVE_REBOUND = 10; // swing back in degrees
+const WAVE_DURATION = 0.35; // share of the gap one cell takes to rock
+const WAVE_STEP = 0.14; // share of the gap the wave needs per cell of distance
 
-// Direction runs: keep one direction for a few steps in a row, then pick again
-const RING_DIRECTION_RUN_MIN = 4;
-const RING_DIRECTION_RUN_MAX = 6;
-let ringClockwise = true;
-let ringDirectionStepsLeft = 0; // 0 means a new run starts on the next step
+// Per cell randomness
+const WAVE_JITTER_ANGLE = 0.15; // tilt varies by up to this share
+const WAVE_JITTER_DELAY = 0.12; // distance based delay varies by up to this share
+const WAVE_JITTER_START = 0.015; // extra start offset of up to this share of the gap
+const WAVE_JITTER_DUR = 0.1; // rocking duration varies by up to this share
 
-function nextRingDirection() {
-    if (ringDirectionStepsLeft <= 0) {
-        // New run: random direction (may repeat the last one) and random length
-        ringClockwise = Math.random() < 0.5;
-        ringDirectionStepsLeft = RING_DIRECTION_RUN_MIN +
-            Math.floor(Math.random() * (RING_DIRECTION_RUN_MAX - RING_DIRECTION_RUN_MIN + 1));
-    }
-    ringDirectionStepsLeft--;
-    return ringClockwise;
+// Random factor between 1 minus spread and 1 plus spread
+function waveJitter(spread) {
+    return 1 + (Math.random() * 2 - 1) * spread;
 }
 
-function scheduleRingTransition(staticIdx, delayMs, durationMs) {
-    cancelRingTransition();
-    if (durationMs < 150) return;
+function scheduleWave(sourceIdx, gapMs) {
+    cancelWave();
+    if (gapMs < 300) return;
 
-    ringTransitionTimerId = setTimeout(() => {
-        ringTransitionTimerId = null;
+    // Start shortly after the colored tile is gone
+    waveTimerId = setTimeout(() => {
+        waveTimerId = null;
         if (!isRunning || coloredCellVisible) return;
-        playRingTransition(staticIdx, durationMs);
-    }, delayMs);
+        playWave(sourceIdx, gapMs);
+    }, gapMs * WAVE_START);
 }
 
-function cancelRingTransition() {
-    if (ringTransitionTimerId) {
-        clearTimeout(ringTransitionTimerId);
-        ringTransitionTimerId = null;
+function cancelWave() {
+    if (waveTimerId) {
+        clearTimeout(waveTimerId);
+        waveTimerId = null;
     }
-    ringTransitionAnims.forEach(anim => anim.cancel());
-    ringTransitionAnims = [];
-    ringTransitionGhosts.forEach(ghost => ghost.remove());
-    ringTransitionGhosts = [];
-    document.querySelectorAll(".bg-cell").forEach(cell => { cell.style.zIndex = ""; });
+    document.querySelectorAll(".bg-cell.wave-tilt").forEach(cell => cell.classList.remove("wave-tilt"));
 }
 
-function playRingTransition(staticIdx, durationMs) {
+function playWave(sourceIdx, gapMs) {
     const bgCells = Array.from(document.querySelectorAll(".bg-cell"));
-    if (bgCells.length !== 9 || typeof bgCells[0].animate !== "function") return;
+    if (bgCells.length !== 9 || sourceIdx == null || sourceIdx < 0 || sourceIdx > 8) return;
 
-    // One cell pitch is the cell size plus the grid gap. Translate percentages
-    // refer to the cell itself, so offsets work at any grid size or zoom level.
-    const gap = parseFloat(getComputedStyle(grid).columnGap) || 0;
-    const pitch = (cols, rows) =>
-        `calc(${cols * 100}% + ${cols * gap}px) calc(${rows * 100}% + ${rows * gap}px)`;
+    const srcC = sourceIdx % 3;
+    const srcR = Math.floor(sourceIdx / 3);
+    const cellSize = bgCells[sourceIdx].offsetWidth || 100;
+    const persp = Math.round(cellSize * WAVE_PERSPECTIVE);
+    const sinDeg = deg => Math.sin(Math.abs(deg) * Math.PI / 180);
 
-    // Resting look of every slot, read before anything moves
-    const slotLook = bgCells.map(cell => {
-        const cs = getComputedStyle(cell);
-        return {
-            radius: cs.borderRadius,
-            corners: [cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomRightRadius, cs.borderBottomLeftRadius],
-            opacity: cs.opacity,
-            background: cs.backgroundColor
-        };
-    });
-
-    // An earlier match click can leave its squish pivot on a cell. Scale and
-    // rotate use that origin too, so moving cells get their center back.
-    // The static cell is left alone.
     bgCells.forEach((cell, idx) => {
-        if (idx !== staticIdx) cell.style.transformOrigin = "";
+        if (idx === sourceIdx) return;
+
+        const dc = (idx % 3) - srcC;
+        const dr = Math.floor(idx / 3) - srcR;
+        const dist = Math.hypot(dc, dr);
+
+        // Angles for this cell, with a little randomness. The 12% and 88%
+        // steps are small lead in and lead out angles.
+        const k = waveJitter(WAVE_JITTER_ANGLE);
+        const a1 = WAVE_TILT * k;
+        const a2 = WAVE_REBOUND * k;
+        const angles = [a1 * 0.2, a1, a2, a2 * 0.3];
+
+        // Timing for this cell. Direct neighbours (distance 1) start first.
+        const delay = ((dist - 1) * WAVE_STEP * waveJitter(WAVE_JITTER_DELAY) + Math.random() * WAVE_JITTER_START) * gapMs;
+        const dur = WAVE_DURATION * waveJitter(WAVE_JITTER_DUR) * gapMs;
+
+        // Tilt axis lies in the screen plane, square to the wave direction
+        cell.style.setProperty("--wave-ax", (-dr / dist).toFixed(3));
+        cell.style.setProperty("--wave-ay", (dc / dist).toFixed(3));
+        cell.style.setProperty("--wave-delay", `${Math.round(delay)}ms`);
+        cell.style.setProperty("--wave-dur", `${Math.round(dur)}ms`);
+        cell.style.setProperty("--wave-persp", `${persp}px`);
+
+        // Push back per step so the cell never draws over the gap.
+        // reach: farthest point of the cell along the tilt direction (an edge
+        // for straight waves, a corner for diagonal ones); a tilted cell's
+        // edge comes forward by reach * sin(angle).
+        // inset: extra push back so the cell draws WAVE_EDGE_INSET px inside
+        // its slot. Pushing back by z shrinks the cell by persp / (persp + z),
+        // so for the shorter half side h the needed z is persp times
+        // (h divided by (h minus inset), minus 1).
+        const reach = (cell.offsetWidth / 2) * Math.abs(dc / dist) + (cell.offsetHeight / 2) * Math.abs(dr / dist);
+        const half = Math.min(cell.offsetWidth, cell.offsetHeight) / 2;
+        const insetZ = half > WAVE_EDGE_INSET ? persp * (half / (half - WAVE_EDGE_INSET) - 1) : 0;
+        angles.forEach((a, i) => {
+            cell.style.setProperty(`--wave-a${i}`, `${a.toFixed(2)}deg`);
+            cell.style.setProperty(`--wave-z${i}`, `${(-(reach * sinDeg(a) + insetZ)).toFixed(2)}px`);
+        });
+
+        // Rock around the cell center (an earlier squish may have left a pivot)
+        cell.style.transformOrigin = "";
+
+        // Restart the animation even if the class is still present
+        cell.classList.remove("wave-tilt");
+        void cell.offsetWidth;
+        cell.classList.add("wave-tilt");
+        cell.addEventListener("animationend", function done(e) {
+            if (e.animationName !== "waveTilt") return;
+            cell.classList.remove("wave-tilt");
+            cell.removeEventListener("animationend", done);
+        });
     });
-
-    // Direction for this step, held for a run of steps. The ring is walked in travel order.
-    const clockwise = nextRingDirection();
-    const order = clockwise ? RING_ORDER : RING_ORDER.slice().reverse();
-
-    // Work out who slides, who turns and which slot needs a static copy
-    const ringLen = order.length;
-    const ringNext = pos => order[(pos + 1) % ringLen];
-    const isHidden = idx => bgCells[idx].classList.contains("deactivated");
-    const isBlocker = idx => idx === staticIdx || isHidden(idx);
-
-    // Center turns unless it is the static cell (a hidden center turns too).
-    // Hidden ring cells turn in place, and so does every ring cell that would
-    // have to slide into a blocker.
-    const turners = [];
-    if (staticIdx !== 4) turners.push(4);
-    order.forEach((idx, pos) => {
-        if (idx === staticIdx) return;
-        if (isHidden(idx) || isBlocker(ringNext(pos))) turners.push(idx);
-    });
-
-    const isFixed = idx => idx === staticIdx || turners.includes(idx);
-    const slides = []; // list of [from, to] slot pairs
-    const ghostSlots = [];
-
-    order.forEach((idx, pos) => {
-        if (isFixed(idx)) return;
-        slides.push([idx, ringNext(pos)]);
-        // First cell of a run: its slot gets a static copy underneath
-        const prev = order[(pos + ringLen - 1) % ringLen];
-        if (isFixed(prev)) ghostSlots.push(idx);
-    });
-
-    // Layering: static on top, then turning cells, then sliding cells,
-    // then the turning copy
-    const zOf = idx => idx === staticIdx ? "3" : turners.includes(idx) ? "2" : "1";
-    bgCells.forEach((cell, idx) => { cell.style.zIndex = zOf(idx); });
-
-    const timing = { duration: durationMs, easing: "ease-in-out" };
-    const anims = [];
-
-    const centerStatic = staticIdx === 4;
-    const bow = centerStatic ? RING_CENTER_STATIC_BOW : RING_BOW;
-    const midScale = centerStatic ? RING_CENTER_STATIC_MID_SCALE : RING_MID_SCALE;
-
-    slides.forEach(([from, to]) => {
-        const dc = (to % 3) - (from % 3);
-        const dr = Math.floor(to / 3) - Math.floor(from / 3);
-
-        // Midpoint of the move, relative to the grid center, pushed outward a bit
-        // so tiles follow a soft arc around the center like in the reference loop
-        const midC = (from % 3 + to % 3) / 2 - 1;
-        const midR = (Math.floor(from / 3) + Math.floor(to / 3)) / 2 - 1;
-        const len = Math.hypot(midC, midR) || 1;
-        const bowC = dc / 2 + (midC / len) * bow;
-        const bowR = dr / 2 + (midR / len) * bow;
-
-        anims.push(bgCells[from].animate([
-            { translate: pitch(0, 0), scale: "1", borderRadius: slotLook[from].radius, opacity: slotLook[from].opacity },
-            { translate: pitch(bowC, bowR), scale: String(midScale), borderRadius: "8px", offset: 0.5 },
-            { translate: pitch(dc, dr), scale: "1", borderRadius: slotLook[to].radius, opacity: slotLook[to].opacity }
-        ], timing));
-    });
-
-    // Turning cells rotate a quarter in place, in the travel direction. Their
-    // corners rotate with them, so the end radius is the slot radius shifted
-    // back by one corner, which lands each rounded corner where the slot has it.
-    // Corner order is top left, top right, bottom right, bottom left.
-    const turn = clockwise ? 90 : -90;
-    const turnInPlace = (el, slot) => {
-        const c = slotLook[slot].corners;
-        const endRadius = clockwise
-            ? `${c[1]} ${c[2]} ${c[3]} ${c[0]}`
-            : `${c[3]} ${c[0]} ${c[1]} ${c[2]}`;
-        return el.animate([
-            { rotate: "0deg", scale: "1", borderRadius: slotLook[slot].radius },
-            { rotate: `${turn / 2}deg`, scale: String(RING_TURN_SCALE), borderRadius: "8px", offset: 0.5 },
-            { rotate: `${turn}deg`, scale: "1", borderRadius: endRadius }
-        ], timing);
-    };
-    turners.forEach(idx => anims.push(turnInPlace(bgCells[idx], idx)));
-
-    // Copies of the slots a run would leave empty. Each sits underneath at full
-    // size from the start, so the cell sliding away uncovers an identical cell
-    // and the slot never looks empty. The copy turns in place like the other
-    // turning cells, so the slot does not read as a cell standing still. Placed on that grid area so
-    // it matches the slot exactly, and kept under the moving cells. The explicit
-    // span matters: for an absolutely positioned grid child an omitted end line
-    // means the grid edge, which would stretch the copy across several slots.
-    ghostSlots.forEach(slot => {
-        const look = slotLook[slot];
-        const ghost = document.createElement("div");
-        ghost.style.cssText =
-            `position:absolute;inset:0;pointer-events:none;` +
-            `grid-row:${Math.floor(slot / 3) + 1} / span 1;grid-column:${(slot % 3) + 1} / span 1;` +
-            `background:${look.background};border-radius:${look.radius};opacity:${look.opacity};`;
-        grid.appendChild(ghost);
-        ringTransitionGhosts.push(ghost);
-        anims.push(turnInPlace(ghost, slot));
-    });
-
-    if (anims.length === 0) {
-        cancelRingTransition();
-        return;
-    }
-
-    ringTransitionAnims = anims;
-    Promise.all(anims.map(anim => anim.finished))
-        .then(() => {
-            if (ringTransitionAnims === anims) {
-                ringTransitionAnims = [];
-                ringTransitionGhosts.forEach(ghost => ghost.remove());
-                ringTransitionGhosts = [];
-                bgCells.forEach(cell => { cell.style.zIndex = ""; });
-            }
-        })
-        .catch(() => { /* cancelled, cleanup already done */ });
 }
 
 // Thorough reset of all cells to fix mobile rendering glitches
@@ -2439,6 +2443,7 @@ function handleMatch() {
         currentBgCell.style.transformOrigin = pivot;
         void currentBgCell.offsetWidth;
         currentBgCell.classList.add(animClass);
+        showFeedbackOutline(currentBgCell, isFalsePositive ? 500 : 300);
 
         setTimeout(() => {
             if (currentBgCell) {

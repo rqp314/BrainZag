@@ -1,6 +1,6 @@
 # [BrainZag.com](https://www.brainzag.com/)
 
-Brain Zag is a "Color [N-back](https://en.wikipedia.org/wiki/N-back)" brain training app to improve your **working memory**. It's color only - the position is random and irrelevant. Focus on remembering the last N sequence of colors and hold them in your mind.
+Brain Zag is a "Color [N-back](https://en.wikipedia.org/wiki/N-back)" brain training app to improve your **working memory**. It's color only - the position is random and irrelevant.
 
 <br>
 
@@ -11,12 +11,9 @@ Brain Zag is a "Color [N-back](https://en.wikipedia.org/wiki/N-back)" brain trai
 </p>
 
 ### How to play - [BrainZag.com](https://www.brainzag.com/)
-- Basic gameplay: You are shown a sequence of colors one at a time. Your goal is to identify **if the current COLOR (not position) matches the one from N steps earlier** in the sequence. For example in a 2-back game, if the sequence is: *red, blue, red (current)* - you would recognize the *current red* as a match to the *red two steps before (2-back)* -> click Match.
+- Basic gameplay: You are shown a sequence of colors one at a time. Your goal is to identify **if the current COLOR _(not position)_ matches the one from N steps earlier**. For example in a 2-back game, if the sequence is: *red, blue, red (current)* - you would recognize the *current red* as a match to the *red two steps before (2-back)* -> click Match.
 
-- While playing, **avoid trying to actively repeat** the tiles very quickly in order to refresh them. Rather put them into different mind buckets, and let your brain manage them. It will automatically refresh/repeat them, but not you actively + consciously doing it. If you catch yourself speedy repeating them - stop it.
-Rather it should feel like your brain is pinging the buckets on its own, and you merely observe it happening. Overall, it should feel like that your bucket's information is quickly fading away - this "*not fading*" is what we train.
-
-- Avoid any strategies or chunking the information.
+- Brain Zag is most effective when you rely on intuitive recognition rather than mentally rehearsing colors or counting, as these strategies will reduce the working memory challenge. **Let the stimuli flow by naturally, as if letting a rope slide through your hands**, without actively trying to memorize or hold on to it in your mind.
 
 ### Features
 - **Adaptive difficulty**: Brain Zag continuously models your ability using **d' (d-prime)** from Signal Detection Theory, separating true recall from lucky guessing. A feedback controller then adjusts four difficulty knobs in real time, so you always train right at the edge of your current capacity:

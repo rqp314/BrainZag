@@ -588,8 +588,15 @@
         .bg-cell {
             background: #b5afaf;
             border-radius: 0px;
-            transition: transform 0.12s ease-out, opacity 0.3s ease-out, background 0.3s ease-out;
+            transition: transform 0.12s ease-out, opacity 0.3s ease-out, background 0.3s ease-out, outline-color 0.25s ease-out;
             transform-origin: center;
+            outline: 2px solid transparent;
+            outline-offset: -2px;
+        }
+
+        .bg-cell.feedback-outline {
+            outline-color: rgba(0, 0, 0, 0.55);
+            transition: transform 0.12s ease-out, opacity 0.3s ease-out, background 0.3s ease-out, outline-color 0s;
         }
 
         .bg-cell.deactivated {
@@ -679,6 +686,22 @@
 
         .bg-cell.head-shake {
             animation: headShake 0.5s ease-in-out;
+        }
+
+        .bg-cell.wave-tilt {
+            animation-name: waveTilt;
+            animation-duration: var(--wave-dur, 700ms);
+            animation-delay: var(--wave-delay, 0ms);
+            animation-timing-function: ease-in-out;
+            animation-fill-mode: none;
+        }
+
+        @keyframes waveTilt {
+            0%, 100% { transform: perspective(var(--wave-persp, 600px)) translateZ(0px) rotate3d(var(--wave-ax), var(--wave-ay), 0, 0deg); }
+            12% { transform: perspective(var(--wave-persp, 600px)) translateZ(var(--wave-z0, 0px)) rotate3d(var(--wave-ax), var(--wave-ay), 0, var(--wave-a0, -4deg)); }
+            35% { transform: perspective(var(--wave-persp, 600px)) translateZ(var(--wave-z1, 0px)) rotate3d(var(--wave-ax), var(--wave-ay), 0, var(--wave-a1, -20deg)); }
+            70% { transform: perspective(var(--wave-persp, 600px)) translateZ(var(--wave-z2, 0px)) rotate3d(var(--wave-ax), var(--wave-ay), 0, var(--wave-a2, 10deg)); }
+            88% { transform: perspective(var(--wave-persp, 600px)) translateZ(var(--wave-z3, 0px)) rotate3d(var(--wave-ax), var(--wave-ay), 0, var(--wave-a3, 3deg)); }
         }
 
 
