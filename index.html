@@ -608,9 +608,9 @@
         /* Multi-step squash-and-stretch so the tile reads less flat/2D */
         @keyframes cellSquish {
             0%   { transform: rotate(var(--tilt, 0deg)) scale(1); }
-            20%  { transform: rotate(var(--tilt, 0deg)) scaleX(0.90) scaleY(0.96); }
-            45%  { transform: rotate(var(--tilt, 0deg)) scaleX(0.95) scaleY(0.86); }
-            70%  { transform: rotate(var(--tilt, 0deg)) scaleX(0.99) scaleY(1.03); }
+            20%  { transform: rotate(var(--tilt, 0deg)) scaleX(0.82) scaleY(0.93); }
+            45%  { transform: rotate(var(--tilt, 0deg)) scaleX(0.91) scaleY(0.75); }
+            70%  { transform: rotate(var(--tilt, 0deg)) scaleX(0.98) scaleY(1.05); }
             100% { transform: rotate(var(--tilt, 0deg)) scale(1); }
         }
 
@@ -671,13 +671,17 @@
             box-shadow: 0 6px 6px -4px rgba(0, 0, 0, 0.5);
         }
 
+        /* Shake for a wrong click or a missed match. Stays 0.5s long because
+           the click lock, feedback outline and missed match timing use 500ms. */
         @keyframes headShake {
             0% { transform: translateX(0); }
-            6.5% { transform: translateX(-4px) rotateY(-6deg); }
-            18.5% { transform: translateX(3px) rotateY(4deg); }
-            31.5% { transform: translateX(-2px) rotateY(-2deg); }
-            43.5% { transform: translateX(1px) rotateY(1deg); }
-            50% { transform: translateX(0); }
+            8% { transform: translateX(-9px) rotateY(-10deg); }
+            20% { transform: translateX(8px) rotateY(8deg); }
+            32% { transform: translateX(-6px) rotateY(-6deg); }
+            44% { transform: translateX(4px) rotateY(4deg); }
+            56% { transform: translateX(-2px) rotateY(-2deg); }
+            68% { transform: translateX(1px) rotateY(1deg); }
+            76%, 100% { transform: translateX(0); }
         }
 
         .cell.head-shake {
