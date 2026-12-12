@@ -2258,8 +2258,9 @@ function clearGrid() {
 // later the farther it is from the source. JS only sets per cell CSS variables
 // (delay, tilt axis, angles, push back) and adds the wave class; the motion
 // itself is CSS.
-// Each cell gets a little randomness (tilt, start and speed), so no two waves
-// look exactly alike.
+// Randomness comes in two layers so no two waves look alike: each wave draws
+// its own overall strength and tempo, and on top of that every cell varies its
+// tilt, swing back, tilt axis, start and speed.
 // The source cell stays still, so all click feedback on it (squish, headshake,
 // press pop, missed match shake) behaves as before.
 
@@ -2272,11 +2273,18 @@ const WAVE_REBOUND = 10; // swing back in degrees
 const WAVE_DURATION = 0.35; // share of the gap one cell takes to rock
 const WAVE_STEP = 0.14; // share of the gap the wave needs per cell of distance
 
-// Per cell randomness
-const WAVE_JITTER_ANGLE = 0.15; // tilt varies by up to this share
-const WAVE_JITTER_DELAY = 0.12; // distance based delay varies by up to this share
-const WAVE_JITTER_START = 0.015; // extra start offset of up to this share of the gap
-const WAVE_JITTER_DUR = 0.1; // rocking duration varies by up to this share
+// Per wave randomness (one draw for the whole wave)
+const WAVE_VARY_TILT = 0.25; // overall tilt strength of the wave varies by up to this share
+const WAVE_VARY_SPEED = 0.15; // overall tempo (spread and rocking speed) varies by up to this share
+
+// Per cell randomness (on top of the per wave draw)
+const WAVE_JITTER_ANGLE = 0.3; // tilt varies by up to this share
+const WAVE_JITTER_REBOUND = 0.3; // swing back varies by up to this share, on its own
+const WAVE_JITTER_AXIS = 15; // tilt axis turns by up to this many degrees
+const WAVE_JITTER_DELAY = 0.3; // distance based delay varies by up to this share
+const WAVE_JITTER_START = 0.04; // extra start offset of up to this share of the gap
+const WAVE_JITTER_DUR = 0.25; // rocking duration varies by up to this share
+const WAVE_LATEST_END = 0.92; // every cell is done by this share of the gap, before the next tile
 
 // Random factor between 1 minus spread and 1 plus spread
 function waveJitter(spread) {
@@ -2313,6 +2321,10 @@ function playWave(sourceIdx, gapMs) {
     const persp = Math.round(cellSize * WAVE_PERSPECTIVE);
     const sinDeg = deg => Math.sin(Math.abs(deg) * Math.PI / 180);
 
+    // One draw for the whole wave: overall strength and tempo
+    const waveTilt = waveJitter(WAVE_VARY_TILT);
+    const waveTempo = waveJitter(WAVE_VARY_SPEED);
+
     bgCells.forEach((cell, idx) => {
         if (idx === sourceIdx) return;
 
@@ -2320,20 +2332,37 @@ function playWave(sourceIdx, gapMs) {
         const dr = Math.floor(idx / 3) - srcR;
         const dist = Math.hypot(dc, dr);
 
-        // Angles for this cell, with a little randomness. The 12% and 88%
-        // steps are small lead in and lead out angles.
-        const k = waveJitter(WAVE_JITTER_ANGLE);
-        const a1 = WAVE_TILT * k;
-        const a2 = WAVE_REBOUND * k;
+        // Direction the wave travels through this cell, turned a little at
+        // random so cells rock slightly off line
+        const turn = (Math.random() * 2 - 1) * WAVE_JITTER_AXIS * Math.PI / 180;
+        const ux0 = dc / dist;
+        const uy0 = dr / dist;
+        const ux = ux0 * Math.cos(turn) - uy0 * Math.sin(turn);
+        const uy = ux0 * Math.sin(turn) + uy0 * Math.cos(turn);
+
+        // Angles for this cell: the wave strength plus its own randomness, with
+        // the swing back varying on its own. The 12% and 88% steps are small
+        // lead in and lead out angles.
+        const a1 = WAVE_TILT * waveTilt * waveJitter(WAVE_JITTER_ANGLE);
+        const a2 = WAVE_REBOUND * waveTilt * waveJitter(WAVE_JITTER_REBOUND);
         const angles = [a1 * 0.2, a1, a2, a2 * 0.3];
 
         // Timing for this cell. Direct neighbours (distance 1) start first.
-        const delay = ((dist - 1) * WAVE_STEP * waveJitter(WAVE_JITTER_DELAY) + Math.random() * WAVE_JITTER_START) * gapMs;
-        const dur = WAVE_DURATION * waveJitter(WAVE_JITTER_DUR) * gapMs;
+        let delay = ((dist - 1) * WAVE_STEP * waveTempo * waveJitter(WAVE_JITTER_DELAY) + Math.random() * WAVE_JITTER_START) * gapMs;
+        let dur = WAVE_DURATION * waveTempo * waveJitter(WAVE_JITTER_DUR) * gapMs;
 
-        // Tilt axis lies in the screen plane, square to the wave direction
-        cell.style.setProperty("--wave-ax", (-dr / dist).toFixed(3));
-        cell.style.setProperty("--wave-ay", (dc / dist).toFixed(3));
+        // Never run into the next tile: squeeze this cell's delay and duration
+        // so it is done by WAVE_LATEST_END of the gap (counted from hide)
+        const room = (WAVE_LATEST_END - WAVE_START) * gapMs;
+        if (delay + dur > room) {
+            const fit = room / (delay + dur);
+            delay *= fit;
+            dur *= fit;
+        }
+
+        // Tilt axis lies in the screen plane, square to the travel direction
+        cell.style.setProperty("--wave-ax", (-uy).toFixed(3));
+        cell.style.setProperty("--wave-ay", ux.toFixed(3));
         cell.style.setProperty("--wave-delay", `${Math.round(delay)}ms`);
         cell.style.setProperty("--wave-dur", `${Math.round(dur)}ms`);
         cell.style.setProperty("--wave-persp", `${persp}px`);
@@ -2346,7 +2375,7 @@ function playWave(sourceIdx, gapMs) {
         // its slot. Pushing back by z shrinks the cell by persp / (persp + z),
         // so for the shorter half side h the needed z is persp times
         // (h divided by (h minus inset), minus 1).
-        const reach = (cell.offsetWidth / 2) * Math.abs(dc / dist) + (cell.offsetHeight / 2) * Math.abs(dr / dist);
+        const reach = (cell.offsetWidth / 2) * Math.abs(ux) + (cell.offsetHeight / 2) * Math.abs(uy);
         const half = Math.min(cell.offsetWidth, cell.offsetHeight) / 2;
         const insetZ = half > WAVE_EDGE_INSET ? persp * (half / (half - WAVE_EDGE_INSET) - 1) : 0;
         angles.forEach((a, i) => {
