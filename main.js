@@ -2129,33 +2129,38 @@ function nextStimulus() {
     }
 }
 
-// Appear and disappear of the colored tile. Both use individual transform
-// properties (scale, translate) through the Web Animations API, so they add on
-// top of the tile's tilt and any squish or headshake (which use transform)
-// instead of replacing them. The tile starts at the usual onset, plays its
-// appear animation, then stays at full size without animation for the whole
-// display time, and fades out after that. Onsets (and so the rhythm of tiles)
-// are unchanged; only the tile is visible a little longer in total.
+// Appear and disappear of the colored tile, through the Web Animations API.
+// They animate the full transform with the tile's tilt built in, not the
+// separate scale and translate properties: Safari on iOS runs plain transform
+// animations smoothly on its compositor, while the separate properties could
+// lose their first frames there, which made the short squish look like a pop.
+// Each overlay cell also keeps its own layer ready (will change transform in
+// index.html), so no frame is lost setting it up when a tile appears.
+// The tile starts at the usual onset, plays its appear animation, then stays at
+// full size without animation for the whole display time, and fades out after
+// that. Onsets (and so the rhythm of tiles) are unchanged; only the tile is
+// visible a little longer in total.
 
 // Land (every tile): arrives slightly squashed, wide and flat, and springs
-// into its shape like a block landing
+// into its shape like a block landing. tilt is the tile's own slight rotation.
 const TILE_APPEAR_LAND = {
     ms: 140,
-    frames: [
-        { scale: "1.08 0.88" },
-        { scale: "0.98 1.03", offset: 0.55 },
-        { scale: "1 1" }
+    frames: tilt => [
+        { transform: `rotate(${tilt}) scale(1.08, 0.88)` },
+        { transform: `rotate(${tilt}) scale(0.98, 1.03)`, offset: 0.55 },
+        { transform: `rotate(${tilt}) scale(1, 1)` }
     ],
     easing: "ease-out"
 };
 
 // Drop in (last tiles of the round): lands from slightly above while growing
-// in, as if set down onto the cell
+// in, as if set down onto the cell. The drop is applied before the tilt so it
+// always falls straight down.
 const TILE_APPEAR_DROP = {
     ms: 140,
-    frames: [
-        { scale: "0.92", translate: "0 -14px" },
-        { scale: "1", translate: "0 0" }
+    frames: tilt => [
+        { transform: `translateY(-14px) rotate(${tilt}) scale(0.92)` },
+        { transform: `translateY(0px) rotate(${tilt}) scale(1)` }
     ],
     easing: "cubic-bezier(0.2, 0.7, 0.3, 1)"
 };
@@ -2168,6 +2173,11 @@ const TILE_DROP_LAST_COUNT = 5;
 const TILE_DISAPPEAR_MS = 60; // quick shrink and fade once its time is up
 const TILE_DISAPPEAR_TO = 0.85;
 
+// The tile's own slight tilt as a CSS angle (set when it is placed)
+function tileTilt(cell) {
+    return (cell.style.getPropertyValue("--tilt") || "0deg").trim() || "0deg";
+}
+
 // Plays the appear for tile number tileNumber (1 based) and returns its length
 // in ms, so the caller can keep the full display time at full size
 function tileAppear(cell, tileNumber) {
@@ -2175,7 +2185,7 @@ function tileAppear(cell, tileNumber) {
     const isLastTiles = tileNumber > lastShown - TILE_DROP_LAST_COUNT && tileNumber <= lastShown;
     const style = isLastTiles ? TILE_APPEAR_DROP : TILE_APPEAR_LAND;
     if (!cell || typeof cell.animate !== "function") return 0;
-    cell.animate(style.frames, { duration: style.ms, easing: style.easing });
+    cell.animate(style.frames(tileTilt(cell)), { duration: style.ms, easing: style.easing });
     return style.ms;
 }
 
@@ -2184,9 +2194,10 @@ function tileDisappear(cell, done) {
         done();
         return;
     }
+    const tilt = tileTilt(cell);
     const anim = cell.animate([
-        { scale: "1", opacity: 1 },
-        { scale: String(TILE_DISAPPEAR_TO), opacity: 0 }
+        { transform: `rotate(${tilt}) scale(1)`, opacity: 1 },
+        { transform: `rotate(${tilt}) scale(${TILE_DISAPPEAR_TO})`, opacity: 0 }
     ], { duration: TILE_DISAPPEAR_MS, easing: "ease-in", fill: "forwards" });
     cell._hideAnim = anim;
     anim.onfinish = () => {
