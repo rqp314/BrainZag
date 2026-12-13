@@ -40,17 +40,6 @@ const DISPLAY_TIME = 500;   // 0.5s stimulus showing
 const INTERVAL_TIME = 2500; // 2.5s between items
 const MISSED_SHAKE_GAP_MS = 200; // missed match shake ends this long before the next tile
 
-// Appear plus fade out time of the current tile. It is added on top of the
-// interval, so the empty grid between tiles stays exactly as long as it was
-// without these animations (interval minus display time, 2000ms at normal
-// speed), whatever the appear length is set to.
-let tileAnimOverheadMs = 0;
-
-// The empty grid between tiles is this much shorter than interval minus
-// display time (2000ms at normal speed), so it is 1880ms. Only the start of
-// the next tile moves; the tile animations and the wave are not affected.
-const EMPTY_GRID_TRIM_MS = 120;
-
 // Get the speed multiplier from the DifficultyController
 // Only applies after round 6 and when memory load is orange or red (loadPercent > 0.33)
 function getSpeedMultiplier() {
@@ -2028,8 +2017,6 @@ function nextStimulus() {
     // the round is ending. rounds has not been counted up yet, so this tile is
     // number rounds + 1.
     const appearMs = tileAppear(randomCell, rounds + 1);
-    const animOverhead = appearMs + TILE_DISAPPEAR_MS;
-    tileAnimOverheadMs = animOverhead;
     coloredCellVisible = true;
 
     index++;
@@ -2068,8 +2055,7 @@ function nextStimulus() {
 
         tileDisappear(randomCell, clearTile);
 
-        const baseInterval = IS_LOCAL_HOST ? getAdaptiveInterval() / speedMultiplier : getAdaptiveInterval();
-        const interval = baseInterval + animOverhead - EMPTY_GRID_TRIM_MS;
+        const interval = IS_LOCAL_HOST ? getAdaptiveInterval() / speedMultiplier : getAdaptiveInterval();
         const remainingUntilNext = interval - hideAfter;
 
         // Empty grid transition: a wave spreads out from the tile just shown and
@@ -2077,7 +2063,7 @@ function nextStimulus() {
         // with speed. The bg cell of the tile just shown is the wave source and
         // stays put, so all click feedback on it (squish, headshake, missed match
         // shake) behaves exactly as without this.
-        scheduleWave(currentCellIndex, baseInterval - hideAfter);
+        scheduleWave(currentCellIndex, remainingUntilNext);
 
         // If user missed a match, schedule headshake on bg cell to finish before next stimulus
         if (actualIsMatch && index > n && !roundLocked) {
@@ -2310,7 +2296,6 @@ function clearGrid() {
 // press pop, missed match shake) behaves as before.
 
 const WAVE_START = 0.075; // share of the gap to wait after the colored tile is gone
-const WAVE_START_EXTRA_MS = 100; // fixed extra wait on top, before the wave starts
 const WAVE_PERSPECTIVE = 7.5; // viewing distance in cell sizes (larger is flatter)
 const WAVE_EDGE_INSET = 0.6; // px each animated cell stays inside its slot, keeps the gaps open
 
@@ -2341,12 +2326,12 @@ function scheduleWave(sourceIdx, gapMs) {
     cancelWave();
     if (gapMs < 300) return;
 
-    // Start shortly after the colored tile is gone, plus a fixed extra wait
+    // Start shortly after the colored tile is gone
     waveTimerId = setTimeout(() => {
         waveTimerId = null;
         if (!isRunning || coloredCellVisible) return;
         playWave(sourceIdx, gapMs);
-    }, gapMs * WAVE_START + WAVE_START_EXTRA_MS);
+    }, gapMs * WAVE_START);
 }
 
 function cancelWave() {
@@ -2736,8 +2721,7 @@ function startGame() {
 function scheduleNextStimulus() {
     if (!isRunning) return;
 
-    // The tile animations are added on top, so the empty grid keeps its length
-    const delay = (IS_LOCAL_HOST ? getAdaptiveInterval() / speedMultiplier : getAdaptiveInterval()) + tileAnimOverheadMs - EMPTY_GRID_TRIM_MS;
+    const delay = IS_LOCAL_HOST ? getAdaptiveInterval() / speedMultiplier : getAdaptiveInterval();
     intervalId = setTimeout(() => {
         if (!isRunning) return;
         nextStimulus();
